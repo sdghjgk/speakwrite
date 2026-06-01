@@ -1,0 +1,234 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id              String   @id @default(uuid()) @db.Uuid
+  email           String   @unique
+  name            String?
+  hashedPassword  String?
+  image           String?
+  emailVerified   DateTime?
+  provider        String   @default("email")
+  providerId      String?
+  preferredAccent String   @default("us")
+  preferredSpeed  String   @default("normal")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  speakSessions SpeakSession[]
+  writeSessions WriteSession[]
+  subscriptions Subscription?
+  dailyUsage    UserDailyUsage[]
+}
+
+model Account {
+  id                String  @id @default(uuid()) @db.Uuid
+  userId            String  @db.Uuid
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(uuid()) @db.Uuid
+  sessionToken String   @unique
+  userId       String   @db.Uuid
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model SpeakSession {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topicId       String?  @db.Uuid
+  topic         SpeakTopic? @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  title         String   @default("") // Question title (denormalized from topic)
+  examType      String?  // "ielts" / "toefl"
+  examPart      String?  // part number
+  topicCategory String
+  mode          String   @default("exam")  // changed from "free" to "exam"
+  status        String   @default("in_progress")
+  totalRounds   Int      @default(1)       // Now always 1 (single response)
+  duration      Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  completedAt   DateTime?
+
+  messages SpeakMessage[]
+  feedback SpeakFeedback?
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model SpeakMessage {
+  id          String   @id @default(uuid()) @db.Uuid
+  sessionId   String   @db.Uuid
+  session     SpeakSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role        String
+  content     String   @db.Text
+  audioUrl    String?
+  roundNumber Int
+  createdAt   DateTime @default(now())
+
+  @@index([sessionId])
+}
+
+model SpeakFeedback {
+  id                  String   @id @default(uuid()) @db.Uuid
+  sessionId           String   @unique @db.Uuid
+  session             SpeakSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  overallScore        Decimal  @db.Decimal(5, 2)
+  fluencyScore        Decimal  @db.Decimal(5, 2)
+  lexicalScore        Decimal  @db.Decimal(5, 2)   // Vocabulary range
+  grammarScore        Decimal  @db.Decimal(5, 2)   // Grammatical range & accuracy
+  pronunciationScore  Decimal  @db.Decimal(5, 2)   // Text-based pronunciation analysis
+  taskAchievement     Decimal  @db.Decimal(5, 2)   // How well they answered the question
+  corrections         Json     @default("[]") @db.JsonB
+  strengths           Json     @default("[]") @db.JsonB
+  weaknesses          Json     @default("[]") @db.JsonB
+  aiFeedback          String?  @db.Text
+  createdAt           DateTime @default(now())
+}
+
+model WritingPrompt {
+  id         String   @id @default(uuid()) @db.Uuid
+  title      String
+  content    String   @db.Text
+  category   String
+  difficulty String   @default("medium")
+  wordLimit  Int      @default(250)
+  timeLimit  Int      @default(40)
+  tags       String[]
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  sessions WriteSession[]
+
+  @@index([category])
+  @@index([difficulty])
+}
+
+model WriteSession {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  promptId    String?  @db.Uuid
+  prompt      WritingPrompt? @relation(fields: [promptId], references: [id], onDelete: SetNull)
+  mode        String   @default("free")
+  status      String   @default("in_progress")
+  content     String   @default("") @db.Text
+  wordCount   Int      @default(0)
+  timeSpent   Int      @default(0)
+  submittedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  feedback WriteFeedback?
+
+  @@index([userId])
+  @@index([status])
+}
+
+model WriteFeedback {
+  id                   String   @id @default(uuid()) @db.Uuid
+  sessionId            String   @unique @db.Uuid
+  session              WriteSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  overallScore         Decimal  @db.Decimal(5, 2)
+  grade                String
+  grammarScore         Decimal  @db.Decimal(5, 2)
+  vocabularyScore      Decimal  @db.Decimal(5, 2)
+  coherenceScore       Decimal  @db.Decimal(5, 2)
+  taskAchievementScore Decimal  @db.Decimal(5, 2)
+  annotations          Json     @default("[]") @db.JsonB
+  suggestions          String[]
+  summary              String?  @db.Text
+  sampleEssay          String?  @db.Text
+  createdAt            DateTime @default(now())
+}
+
+model Subscription {
+  id                 String   @id @default(uuid()) @db.Uuid
+  userId             String   @unique @db.Uuid
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan               String
+  status             String   @default("active")
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  canceledAt         DateTime?
+  paymentProvider    String   @default("lemonsqueezy")
+  paymentId          String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([userId])
+  @@index([status])
+}
+
+model UserDailyUsage {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date          DateTime @db.Date
+  speakCount    Int      @default(0)
+  writeCount    Int      @default(0)
+  speakDuration Int      @default(0)
+  writeDuration Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([userId, date])
+  @@index([userId])
+  @@index([date])
+}
+
+model SpeakTopic {
+  id          String   @id @default(uuid()) @db.Uuid
+  title       String
+  description String?  @db.Text
+  category    String
+  examType    String?             // "ielts" / "toefl" / null for casual
+  examPart    String?             // "part1" / "part2" / "part3" (IELTS) or "task1" / "task2" (TOEFL)
+  icon        String?
+  difficulty  String   @default("medium")
+  content     String?  @db.Text   // The actual exam question text (detailed)
+  prompts     Json     @default("[]") @db.JsonB  // Keep for sample questions
+  prepTime    Int      @default(0)    // Preparation time in seconds (60 for IELTS Part 2)
+  speakTime   Int      @default(60)   // Speaking time in seconds
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  sessions SpeakSession[]
+
+  @@index([category])
+  @@index([examType])
+}
